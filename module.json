@@ -1,0 +1,17 @@
+{
+  "id": "dnd5e-lowest-slot-cast",
+  "title": "DnD5e Lowest Slot Cast",
+  "description": "One-click base-slot casting for spells with no data-encoded upcast benefit: stamps MidiQoL's per-activity forceConsumeDialog=never on zero-scaling slot-cast spells (idempotent, re-import-durable), with a world exclude list as the escape hatch.",
+  "version": "1.0.0",
+  "compatibility": { "minimum": "13", "verified": "13.351" },
+  "authors": [{ "name": "Vittorio" }],
+  "esmodules": ["scripts/main.js"],
+  "languages": [
+    { "lang": "en", "name": "English", "path": "lang/en.json" },
+    { "lang": "it", "name": "Italiano", "path": "lang/it.json" }
+  ],
+  "relationships": {
+    "requires": [{ "id": "midi-qol", "type": "module" }]
+  },
+  "flags": {}
+}

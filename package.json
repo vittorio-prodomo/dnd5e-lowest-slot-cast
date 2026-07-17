@@ -1,0 +1,1 @@
+{ "name": "dnd5e-lowest-slot-cast", "private": true, "type": "module", "scripts": { "test": "node --test" } }

@@ -1,0 +1,4 @@
+{
+  "DND5ELSC.Settings.ExcludeList.Name": "Incantesimi esclusi",
+  "DND5ELSC.Settings.ExcludeList.Hint": "Identificatori di incantesimi separati da virgola (es. \"mage-armor, false-life\") che mantengono la finestra di lancio: vengono saltati e l'eventuale marcatura viene rimossa. Usa \"*\" per rimuovere tutte le marcature. L'identificatore è il nome dell'incantesimo in formato slug, salvo che i dati ne definiscano uno esplicito."
+}

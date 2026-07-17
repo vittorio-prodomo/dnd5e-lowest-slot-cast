@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "checkJs": true, "allowJs": true, "target": "ES2022", "module": "ES2022", "moduleResolution": "node", "strict": false },
+  "include": ["scripts/**/*.js", "scripts/**/*.d.ts"]
+}
