@@ -19,16 +19,26 @@ export function parseExcludeList(raw) {
 }
 
 /**
- * Does this spell's data encode ANY upcast scaling? Checks every activity for
- * consumption scaling (extra uses/targets per slot level), consumption-target
- * scaling, damage/healing part scaling, plus any literal `@scaling` reference
- * anywhere in the system data (custom formulas, target counts, enrichers).
- * "False" means upcasting this spell is a data-level no-op — the safe direction
- * for a miss is a scaling spell keeping its dialog, never the reverse.
+ * Upcast paragraph in a spell description, EN 2024/2014 + IT. Needed because
+ * macro-automated spells (CPR Magic Missile, Flaming Sphere, …) implement
+ * their scaling in macro code, not item data — the prose is the only signal
+ * left on the item.
+ */
+const UPCAST_PROSE = /at higher levels|higher[-\s]level spell slot|livell[oi] superior/i;
+
+/**
+ * Does this spell scale on upcast? Checks every activity for consumption
+ * scaling (extra uses/targets per slot level), consumption-target scaling,
+ * damage/healing part scaling, any literal `@scaling` reference anywhere in
+ * the system data (custom formulas, target counts, enrichers), and an upcast
+ * paragraph in the description (macro-implemented scaling isn't data-encoded).
+ * "False" means upcasting this spell is a no-op — the safe direction for a
+ * miss is a scaling spell keeping its dialog, never the reverse.
  * @param {any} system  item.toObject().system of a spell
  * @returns {boolean}
  */
 export function spellHasScaling(system) {
+  if (UPCAST_PROSE.test(system?.description?.value ?? "")) return true;
   for (const a of Object.values(system?.activities ?? {})) {
     if (a?.consumption?.scaling?.allowed) return true;
     for (const t of a?.consumption?.targets ?? []) {

@@ -64,6 +64,33 @@ test("scaling: consumption target scaling → true", () => {
   assert.equal(spellHasScaling({ activities: { a } }), true);
 });
 
+test("scaling: EN 2024 upcast prose in description → true", () => {
+  const sys = { activities: { a: plainActivity() },
+    description: { value: "<p><strong>Using a Higher-Level Spell Slot.</strong> One more dart per level.</p>" } };
+  assert.equal(spellHasScaling(sys), true);
+});
+
+test("scaling: EN 2014 upcast prose in description → true", () => {
+  const sys = { activities: { a: plainActivity() },
+    description: { value: "<p><em>At Higher Levels.</em> +1d6 per slot level.</p>" } };
+  assert.equal(spellHasScaling(sys), true);
+});
+
+test("scaling: IT upcast prose in description → true", () => {
+  const sys = { activities: { a: plainActivity() },
+    description: { value: "<p><em>Ai Livelli Superiori.</em> Un bersaglio aggiuntivo.</p>" } };
+  assert.equal(spellHasScaling(sys), true);
+  const sys24 = { activities: { a: plainActivity() },
+    description: { value: "<p>Usare uno Slot Incantesimo di Livello Superiore: la durata aumenta.</p>" } };
+  assert.equal(spellHasScaling(sys24), true);
+});
+
+test("scaling: plain description without upcast prose → false", () => {
+  const sys = { activities: { a: plainActivity() },
+    description: { value: "<p>You touch a willing creature. Its base AC becomes 13 + Dex.</p>" } };
+  assert.equal(spellHasScaling(sys), false);
+});
+
 test("scaling: @scaling in a custom formula → true", () => {
   const a = plainActivity();
   a.damage.parts[0].custom = { enabled: true, formula: "1d8 + @scaling" };

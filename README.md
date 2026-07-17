@@ -7,9 +7,12 @@ With MidiQoL's player `consumeResource` set to `item`, spells show their cast
 dialog again (upcasting restored) while potions/features stay one-click. This
 module closes the loop for the spells where that dialog is pure noise: a
 GM-side stamper (at `ready` + `createItem`, so re-import-durable) finds
-world-actor leveled slot-cast spells whose data encodes **zero scaling** — no
+world-actor leveled slot-cast spells that encode **zero scaling** — no
 activity consumption scaling, no damage/healing part scaling, no `@scaling` in
-any formula — and sets their slot-consuming activities'
+any formula, and no upcast paragraph in the description ("Using a Higher-Level
+Spell Slot" / "At Higher Levels" / IT "livelli superiori"; macro-automated
+spells like CPR's Magic Missile scale in macro code, so the prose is the only
+signal left on the item) — and sets their slot-consuming activities'
 `midiProperties.forceConsumeDialog` to `"never"`. That per-activity override
 beats every role setting, so both player and GM casts go silent at the base
 slot; an empty base pool still pops the dialog (a real slot choice exists).
