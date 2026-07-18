@@ -1,8 +1,8 @@
 {
   "id": "dnd5e-lowest-slot-cast",
   "title": "DnD5e Lowest Slot Cast",
-  "description": "One-click base-slot casting for spells with no data-encoded upcast benefit: stamps MidiQoL's per-activity forceConsumeDialog=never on zero-scaling slot-cast spells (idempotent, re-import-durable), with a world exclude list as the escape hatch.",
-  "version": "1.0.0",
+  "description": "One-click base-slot casting for spells with no data-encoded upcast benefit: stamps MidiQoL's per-activity forceConsumeDialog=never on zero-scaling slot-cast spells (idempotent, re-import-durable), with a world exclude list as the escape hatch. Also suppresses the cast dialog per-cast when it offers no real choice (single legal slot level, fixed free-cast pools) and resurfaces it when a stamped concentration spell would silently end a different concentration effect.",
+  "version": "1.1.0",
   "compatibility": { "minimum": "13", "verified": "13.351" },
   "authors": [{ "name": "Vittorio" }],
   "esmodules": ["scripts/main.js"],
