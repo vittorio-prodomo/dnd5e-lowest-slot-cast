@@ -1,4 +1,7 @@
 {
   "DND5ELSC.Settings.ExcludeList.Name": "Incantesimi esclusi",
-  "DND5ELSC.Settings.ExcludeList.Hint": "Identificatori di incantesimi separati da virgola (es. \"mage-armor, false-life\") che mantengono la finestra di lancio: vengono saltati e l'eventuale marcatura viene rimossa. Usa \"*\" per rimuovere tutte le marcature. L'identificatore è il nome dell'incantesimo in formato slug, salvo che i dati ne definiscano uno esplicito."
+  "DND5ELSC.Settings.ExcludeList.Hint": "Identificatori di incantesimi separati da virgola (es. \"mage-armor, false-life\") che mantengono la finestra di lancio: vengono saltati e l'eventuale marcatura viene rimossa. Usa \"*\" per rimuovere tutte le marcature. L'identificatore è il nome dell'incantesimo in formato slug, salvo che i dati ne definiscano uno esplicito.",
+  "DND5ELSC.SlotConfirm.Title": "Spendere uno slot incantesimo?",
+  "DND5ELSC.SlotConfirm.Content": "<p><strong>{name}</strong> non ha più usi gratuiti. Lanciarlo ora consumerà uno slot incantesimo reale ({slot}).</p>",
+  "DND5ELSC.SlotConfirm.Yes": "Lancia con lo slot"
 }

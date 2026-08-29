@@ -1,4 +1,7 @@
 {
   "DND5ELSC.Settings.ExcludeList.Name": "Excluded spells",
-  "DND5ELSC.Settings.ExcludeList.Hint": "Comma-separated spell identifiers (e.g. \"mage-armor, false-life\") that keep their cast dialog: they are skipped and any existing stamp is removed. Use \"*\" to un-stamp everything. The identifier is the spell's slugified name unless its data sets one explicitly."
+  "DND5ELSC.Settings.ExcludeList.Hint": "Comma-separated spell identifiers (e.g. \"mage-armor, false-life\") that keep their cast dialog: they are skipped and any existing stamp is removed. Use \"*\" to un-stamp everything. The identifier is the spell's slugified name unless its data sets one explicitly.",
+  "DND5ELSC.SlotConfirm.Title": "Spend a spell slot?",
+  "DND5ELSC.SlotConfirm.Content": "<p><strong>{name}</strong> has no free uses left. Casting it now will spend a real spell slot ({slot}).</p>",
+  "DND5ELSC.SlotConfirm.Yes": "Cast with the slot"
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { enabledSlotKeys, poolsAvailable, decideCastDialog } from "../scripts/dynamic.js";
+import { classifyConcentration, decideCastDialog, decideDualPoolCast, enabledSlotKeys, poolsAvailable } from "../scripts/dynamic.js";
 
 // --- enabledSlotKeys ---
 
@@ -71,7 +71,7 @@ const faceA = (over = {}) => ({
   excluded: false,
   ritual: false,
   stamped: false,
-  conflict: false,
+  concentration: "none",
   scaling: 0,
   slotConsume: true,
   pools: [],
@@ -129,12 +129,12 @@ test("excluded spell keeps the dialog", () => {
 
 test("RollToggle flip is always respected", () => {
   assert.deepEqual(decideCastDialog(faceA({ rollToggle: true })), { action: "none" });
-  assert.deepEqual(decideCastDialog(faceA({ rollToggle: true, conflict: true, configure: false, stamped: true })), { action: "none" });
+  assert.deepEqual(decideCastDialog(faceA({ rollToggle: true, concentration: "warn", configure: false, stamped: true })), { action: "none" });
 });
 
 test("programmatic use (configureDialog:false) is never touched", () => {
   assert.deepEqual(decideCastDialog(faceA({ programmatic: true })), { action: "none" });
-  assert.deepEqual(decideCastDialog(faceA({ programmatic: true, conflict: true, configure: false, stamped: true })), { action: "none" });
+  assert.deepEqual(decideCastDialog(faceA({ programmatic: true, concentration: "warn", configure: false, stamped: true })), { action: "none" });
 });
 
 test("non-spell items are never touched", () => {
@@ -142,15 +142,15 @@ test("non-spell items are never touched", () => {
 });
 
 test("conflict: stamped silent cast forces the dialog back", () => {
-  assert.deepEqual(decideCastDialog(faceA({ conflict: true, configure: false, stamped: true })), { action: "force" });
+  assert.deepEqual(decideCastDialog(faceA({ concentration: "warn", configure: false, stamped: true })), { action: "force" });
 });
 
 test("conflict: unstamped cast keeps its natural dialog, never suppressed", () => {
-  assert.deepEqual(decideCastDialog(faceA({ conflict: true })), { action: "none" });
+  assert.deepEqual(decideCastDialog(faceA({ concentration: "warn" })), { action: "none" });
 });
 
 test("conflict: silent-but-unstamped cast is left alone", () => {
-  assert.deepEqual(decideCastDialog(faceA({ conflict: true, configure: false })), { action: "none" });
+  assert.deepEqual(decideCastDialog(faceA({ concentration: "warn", configure: false })), { action: "none" });
 });
 
 test("already-silent cast has nothing to suppress", () => {
@@ -160,3 +160,63 @@ test("already-silent cast has nothing to suppress", () => {
 test("no-conflict stamped cast stays silent", () => {
   assert.deepEqual(decideCastDialog(faceA({ configure: false, stamped: true })), { action: "none" });
 });
+
+// --- classifyConcentration (2026-08-29 re-frame) ---
+
+test("concentration: no ending effect is never warned", () => {
+  assert.equal(classifyConcentration({ endsConcentration: false, sameSpell: false, claimed: false, handled: false }), "none");
+});
+
+test("concentration: a different-spell end warns (the old T39 conflict)", () => {
+  assert.equal(classifyConcentration({ endsConcentration: true, sameSpell: false, claimed: false, handled: false }), "warn");
+});
+
+test("concentration: a same-spell recast NOW warns by default", () => {
+  // The old carve-out ("same-item is not a conflict") is gone: silence there is
+  // no longer the default, it is something a per-spell gate must claim.
+  assert.equal(classifyConcentration({ endsConcentration: true, sameSpell: true, claimed: false, handled: false }), "warn");
+});
+
+test("concentration: a claimed same-spell recast is the gate's problem", () => {
+  assert.equal(classifyConcentration({ endsConcentration: true, sameSpell: true, claimed: true, handled: false }), "claimed");
+});
+
+test("concentration: a claim only covers the SAME spell", () => {
+  // Hunter's Mark's gate must not silence a cast that ends Faerie Fire.
+  assert.equal(classifyConcentration({ endsConcentration: true, sameSpell: false, claimed: true, handled: false }), "warn");
+});
+
+test("concentration: a gate's re-dispatch (handled flag) passes untouched", () => {
+  assert.equal(classifyConcentration({ endsConcentration: true, sameSpell: true, claimed: false, handled: true }), "none");
+});
+
+test("decide: claimed concentration stands down completely", () => {
+  // Neither suppressed (the gate may still want dnd5e's dialog later) nor
+  // forced (the gate provides its own friction).
+  assert.deepEqual(decideCastDialog(faceA({ concentration: "claimed", configure: false, stamped: true })), { action: "none" });
+  assert.deepEqual(decideCastDialog(faceA({ concentration: "claimed" })), { action: "none" });
+});
+
+// --- decideDualPoolCast ---
+
+test("dual-pool (i): pool stock + forward click casts free, no dialog", () => {
+  assert.deepEqual(decideDualPoolCast({ clicked: "forward", poolValue: 2, enabledSlots: ["spell1"] }), { action: "free" });
+});
+
+test("dual-pool (i): pool stock + slot click is redirected to the free cast", () => {
+  // "No player consciously spends a slot while a free use exists" — Vittorio.
+  assert.deepEqual(decideDualPoolCast({ clicked: "slot", poolValue: 1, enabledSlots: ["spell1"] }), { action: "redirect-free" });
+});
+
+test("dual-pool (ii): empty pool + several slot levels -> the usage dialog is the confirm", () => {
+  assert.deepEqual(decideDualPoolCast({ clicked: "forward", poolValue: 0, enabledSlots: ["spell1", "spell2"] }), { action: "slot-usage-dialog" });
+});
+
+test("dual-pool (ii): empty pool + one legal slot -> lightweight confirm", () => {
+  assert.deepEqual(decideDualPoolCast({ clicked: "slot", poolValue: 0, enabledSlots: ["spell1"] }), { action: "slot-confirm", slotKey: "spell1" });
+});
+
+test("dual-pool (iii): both empty -> the standard out-of-resources dialog", () => {
+  assert.deepEqual(decideDualPoolCast({ clicked: "forward", poolValue: 0, enabledSlots: [] }), { action: "slot-empty-dialog" });
+});
+

@@ -1,6 +1,6 @@
 // @ts-check
 import { MODULE_ID, parseExcludeList, planStamp } from "./stamper.js";
-import { decideCastDialog, enabledSlotKeys } from "./dynamic.js";
+import { classifyConcentration, decideCastDialog, decideDualPoolCast, enabledSlotKeys } from "./dynamic.js";
 
 const SETTING_EXCLUDE = "excludeList";
 
@@ -96,23 +96,86 @@ function resolvePools(activity, usageConfig) {
 }
 
 /**
- * Would this cast end a DIFFERENT existing concentration effect? dnd5e resolves
- * the effect to end (same-item preferred) into usageConfig.concentration.end
- * before the preUseActivity hook. An unresolvable source item counts as a
- * conflict — the safe direction is the dialog showing.
+ * What concentration would this cast end, if any? dnd5e resolves the effect to
+ * end (same-item preferred) into usageConfig.concentration.end before the
+ * preUseActivity hook. An unresolvable source item reads as a different spell —
+ * the safe direction is the warning showing.
  * @param {any} usageConfig
  * @param {any} item  the item clone being used (keepId — real item id)
- * @returns {boolean}
+ * @returns {{endsConcentration: boolean, sameSpell: boolean}}
  */
-function concentrationConflict(usageConfig, item) {
-  if (usageConfig.concentration?.begin !== true) return false;
+function concentrationEnd(usageConfig, item) {
+  const none = { endsConcentration: false, sameSpell: false };
+  if (usageConfig.concentration?.begin !== true) return none;
   const endId = usageConfig.concentration?.end;
-  if (!endId) return false;
+  if (!endId) return none;
   const eff = item.actor?.effects.get(endId);
-  if (!eff) return false;
+  if (!eff) return none;
   const f = eff.flags?.dnd5e?.item;
   const srcId = f?.id ?? (typeof f?.data === "string" ? f.data : f?.data?._id) ?? eff.flags?.dnd5e?.itemId ?? null;
-  return srcId !== item.id;
+  return { endsConcentration: true, sameSpell: srcId === item.id };
+}
+
+/**
+ * Per-spell same-spell-recast claims (the 2026-08-29 concentration re-frame).
+ * A flow that owns the "recast while concentrating on this very spell" moment
+ * (Flaming Sphere's move/re-cast prompt, Hunter's Mark's gate) registers its
+ * item identifier here and the generic warning stands down for it.
+ * Exposed on the module's api — see registerApi().
+ */
+const sameSpellClaims = new Set();
+
+function registerApi() {
+  const mod = game.modules.get(MODULE_ID);
+  if (!mod) return;
+  mod.api = {
+    /** @param {string} identifier the spell item's identifier */
+    claimSameSpellRecast: (identifier) => sameSpellClaims.add(identifier),
+    releaseSameSpellRecast: (identifier) => sameSpellClaims.delete(identifier),
+    isSameSpellRecastClaimed: (identifier) => sameSpellClaims.has(identifier),
+  };
+}
+
+/**
+ * The dual-pool pair on a vanilla-shaped granted spell: its own uses pool, a
+ * `forward` free-cast activity spending it, and the slot-casting activity the
+ * forward delegates to (the official Hunter's Mark shape). Null when the item
+ * is not that shape.
+ * @param {any} item
+ * @returns {{forward: any, slot: any}|null}
+ */
+function dualPoolPair(item) {
+  if (item?.type !== "spell" || !item.actor) return null;
+  if (!item.system.uses?.max) return null;
+  const activities = item.system.activities;
+  if (!activities) return null;
+  for (const fwd of activities) {
+    if (fwd.type !== "forward") continue;
+    const targets = fwd.consumption?.targets ?? [];
+    if (!targets.some((t) => t.type === "itemUses" && !t.target)) continue;
+    const slot = activities.get(fwd.activity?.id);
+    if (!slot || slot.consumption?.spellSlot !== true) continue;
+    return { forward: fwd, slot };
+  }
+  return null;
+}
+
+/**
+ * Re-dispatch a routed cast. The routed flag stops the router touching its own
+ * re-entry; per-spell gates and the concentration classifier both see it.
+ * @param {any} activity
+ * @param {any} usageConfig  the original config (control keys stripped)
+ * @param {boolean} configure
+ * @param {object} [extra]   extra usageConfig fields (e.g. a chosen slot)
+ */
+function redispatch(activity, usageConfig, configure, extra = {}) {
+  const cfg = foundry.utils.mergeObject(
+    foundry.utils.deepClone(usageConfig ?? {}),
+    { dnd5eLSC: { routed: true }, ...extra },
+    { inplace: false },
+  );
+  activity.use(cfg, { configure }, {}).catch((err) =>
+    console.error(`${MODULE_ID} | routed re-dispatch failed`, err));
 }
 
 /**
@@ -127,18 +190,87 @@ Hooks.on(
       if (!midiActive()) return;
       const item = activity.item;
       if (item?.type !== "spell" || !item.actor) return;
+      const lsc = usageConfig.dnd5eLSC ?? {};
+      const rollToggle = usageConfig.workflow?.rollOptions?.rollToggle === true;
+      const programmatic = usageConfig.midiOptions?.configureDialog === false || lsc.routed === true;
+      const excluded = excludeSet().has("*") || excludeSet().has(item.identifier);
+      const end = concentrationEnd(usageConfig, item);
+      const concentration = classifyConcentration({
+        ...end,
+        claimed: end.sameSpell && sameSpellClaims.has(item.identifier),
+        handled: lsc.handled === true,
+      });
+
+      // --- Dual-pool routing (vanilla granted-spell shape) --------------------
+      // One rule wherever the click lands: pool stock casts free with no dialog;
+      // an empty pool falls to the slot path with confirm-or-upcast friction;
+      // fully dry gets the standard out-of-resources dialog. A "warn"
+      // concentration end keeps its dialog on every branch — the dialog's
+      // Concentration section is the agreed warning vehicle. "claimed" stands
+      // down: the per-spell gate on this same hook owns the whole click.
+      const pair = dualPoolPair(item);
+      const clicked =
+        pair && activity.id === pair.forward.id ? "forward"
+        : pair && activity.id === pair.slot.id ? "slot"
+        : null;
+      if (clicked && !rollToggle && !programmatic && !excluded && concentration !== "claimed") {
+        const route = decideDualPoolCast({
+          clicked,
+          poolValue: item.system.uses?.value ?? 0,
+          enabledSlots: enabledSlotKeys(
+            item.actor.system.spells ?? {},
+            item.system.level ?? 1,
+            item.system.method,
+            CONFIG.DND5E?.spellcasting ?? {}
+          ),
+        });
+        const warn = concentration === "warn";
+        if (route.action === "free") {
+          dialogConfig.configure = warn; // silent free cast; dialog stays only to warn
+          return;
+        }
+        if (route.action === "redirect-free") {
+          redispatch(pair.forward, usageConfig, warn);
+          return false;
+        }
+        if (route.action === "slot-usage-dialog" || route.action === "slot-empty-dialog") {
+          if (clicked === "slot") {
+            dialogConfig.configure = true; // the usage dialog is the confirm (and the warning)
+            return;
+          }
+          redispatch(pair.slot, usageConfig, true);
+          return false;
+        }
+        // slot-confirm: one legal slot, nothing to upcast — a lightweight
+        // confirm stands in for the dialog. Cancel = zero footprint.
+        const slotLabel = CONFIG.DND5E?.spellLevels?.[
+          item.actor.system.spells?.[route.slotKey]?.level ?? item.system.level ?? 1
+        ] ?? route.slotKey;
+        (async () => {
+          const confirmed = await foundry.applications.api.DialogV2.confirm({
+            window: { title: game.i18n.localize("DND5ELSC.SlotConfirm.Title") },
+            content: game.i18n.format("DND5ELSC.SlotConfirm.Content", { name: item.name, slot: slotLabel }),
+            yes: { label: game.i18n.localize("DND5ELSC.SlotConfirm.Yes"), default: true },
+          }).catch(() => false);
+          if (!confirmed) return;
+          redispatch(pair.slot, usageConfig, warn, { spell: { slot: route.slotKey } });
+        })();
+        return false;
+      }
+
+      // --- T39 dialog decision (with the 2026-08-29 concentration model) ------
       const slotActivity = activity.requiresSpellSlot && activity.consumption?.spellSlot !== false;
       const decision = decideCastDialog({
         isSpell: true,
         configure: dialogConfig.configure !== false,
-        rollToggle: usageConfig.workflow?.rollOptions?.rollToggle === true,
-        programmatic: usageConfig.midiOptions?.configureDialog === false,
-        excluded: excludeSet().has("*") || excludeSet().has(item.identifier),
+        rollToggle,
+        programmatic,
+        excluded,
         ritual: item.system.properties?.has?.("ritual") === true,
         stamped:
           (item.flags?.[MODULE_ID]?.stamped ?? []).includes(activity.id) &&
           activity.midiProperties?.forceConsumeDialog === "never",
-        conflict: concentrationConflict(usageConfig, item),
+        concentration,
         scaling: usageConfig.scaling,
         slotConsume: slotActivity && (usageConfig.consume === true || usageConfig.consume?.spellSlot === true),
         pools: resolvePools(activity, usageConfig),
@@ -166,7 +298,30 @@ Hooks.on(
   }
 );
 
+// The empty-slot usage dialog leaves CAST SPELL clickable even when "Consume
+// Spell Slot?" is ticked with nothing selectable — confirming just errors.
+// Disable the submit button in exactly that state; unticking consume re-enables
+// it (the dialog re-renders on change, so this hook re-fires).
+Hooks.on("renderApplicationV2", (/** @type {any} */ app, /** @type {any} */ htmlEl) => {
+  try {
+    if (!app?.constructor?.name?.includes("ActivityUsageDialog")) return;
+    const root = htmlEl instanceof HTMLElement ? htmlEl : htmlEl?.[0];
+    if (!root) return;
+    const consume = root.querySelector('input[name="consume.spellSlot"], dnd5e-checkbox[name="consume.spellSlot"]');
+    if (!consume) return;
+    const select = root.querySelector('select[name="spell.slot"]');
+    if (!select) return;
+    const anySelectable = [...select.options].some((o) => !o.disabled);
+    const submit = root.querySelector('button[type="submit"], .form-footer button');
+    if (!submit) return;
+    submit.disabled = consume.checked && !anySelectable;
+  } catch (err) {
+    console.error(`${MODULE_ID} | usage-dialog button sync failed`, err);
+  }
+});
+
 Hooks.once("init", () => {
+  registerApi();
   game.settings.register(MODULE_ID, SETTING_EXCLUDE, {
     name: "DND5ELSC.Settings.ExcludeList.Name",
     hint: "DND5ELSC.Settings.ExcludeList.Hint",
