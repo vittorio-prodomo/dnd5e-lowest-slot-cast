@@ -1,6 +1,7 @@
 // @ts-check
 import { MODULE_ID, parseExcludeList, planStamp } from "./stamper.js";
 import { classifyConcentration, decideCastDialog, decideDualPoolCast, enabledSlotKeys } from "./dynamic.js";
+import { cheapestUsableSlotLevel, scalingDelta, planSlotStamp } from "./slots.js";
 
 const SETTING_EXCLUDE = "excludeList";
 
@@ -177,6 +178,37 @@ function redispatch(activity, usageConfig, configure, extra = {}) {
   activity.use(cfg, { configure }, {}).catch((err) =>
     console.error(`${MODULE_ID} | routed re-dispatch failed`, err));
 }
+
+/**
+ * Cheapest-slot choice for NON-SPELL activities that cost a spell slot
+ * (T200). Separate hook, separate concern: the rules below are all about
+ * whether the DIALOG appears; this one chooses a LEVEL and leaves the dialog
+ * alone. See scripts/slots.js for why such activities are invisible to
+ * everything else in this module.
+ *
+ * Runs regardless of midi — this is dnd5e consumption, not a midi decision.
+ */
+Hooks.on(
+  "dnd5e.preUseActivity",
+  (/** @type {any} */ activity, /** @type {any} */ usageConfig) => {
+    try {
+      const item = activity?.item;
+      if (!item?.actor || !usageConfig) return;
+      const { eligible, baseLevel } = planSlotStamp(activity, item.type);
+      if (!eligible) return;
+
+      const level = cheapestUsableSlotLevel(item.actor.system?.spells, baseLevel);
+      // Nothing available: leave it alone rather than refuse. The player may
+      // still untick the consume checkbox, and dnd5e raises its own
+      // ConsumptionError otherwise — a clearer message than ours would be.
+      if (level === null) return;
+
+      usageConfig.scaling = scalingDelta(level, baseLevel);
+    } catch (/** @type {any} */ error) {
+      console.error("dnd5e-lowest-slot-cast | cheapest-slot stamp failed", error);
+    }
+  }
+);
 
 /**
  * The per-cast dialog decision (T39). Runs on the casting client for every
